@@ -42,19 +42,16 @@ Edit the body of [`content/_index.md`](content/_index.md).
 
 ## Update your CV
 
-The CV is compiled automatically when changes are detected in the LaTeX source in
-[gagan3012/resume-v2](https://github.com/gagan3012/resume-v2) by
-`.github/workflows/cv-sync.yml`, and copied to `static/files/cv.pdf`. A lightweight
-daily check compares the upstream commit with `.github/cv-source-revision`.
-If they match, the workflow skips downloading the resume source, compiling,
-committing, and deploying. If they differ, it compiles that exact commit,
-records the revision after a successful build, and deploys the updated site.
-The first run initializes the revision record with one build.
+Save changes in Overleaf or push them to the Overleaf Git remote. The
+**Sync CV from Overleaf** workflow checks the project daily at 06:00 UTC.
+When the Overleaf Git revision changes, it compiles `resume.tex` with XeLaTeX,
+updates `static/files/cv.pdf` and `.github/cv-source-revision`, and deploys the
+site. Run the workflow manually in the Actions tab to check immediately.
 
-Push changes to `resume-v2` and they will be picked up by the next daily check.
-To check immediately, run the "Sync CV from resume-v2" workflow manually from
-the Actions tab. Manual runs also skip unchanged sources. To force a rebuild,
-delete `.github/cv-source-revision` and run the workflow again.
+The website repository needs two GitHub Actions secrets. Set
+`OVERLEAF_PROJECT_ID` to the ID in the project's Git URL and
+`OVERLEAF_GIT_TOKEN` to a dedicated Git token generated in Overleaf Account
+Settings. Replace that secret when the token expires.
 
 ## Change your photo
 

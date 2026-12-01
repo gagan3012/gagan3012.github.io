@@ -1,4 +1,4 @@
-name: Sync CV from resume-v2
+name: Sync CV from Overleaf
 
 on:
   schedule:
@@ -22,32 +22,52 @@ jobs:
         with:
           ref: main
 
-      - name: Check resume source revision
+      - name: Check and fetch Overleaf source
         id: source
         shell: bash
+        env:
+          OVERLEAF_PROJECT_ID: ${{ secrets.OVERLEAF_PROJECT_ID }}
+          OVERLEAF_GIT_TOKEN: ${{ secrets.OVERLEAF_GIT_TOKEN }}
+          GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
-          revision=$(git ls-remote https://github.com/gagan3012/resume-v2.git HEAD | awk '{print $1}')
-          if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "Could not resolve the resume source revision" >&2
+          if [[ ! "${OVERLEAF_PROJECT_ID:-}" =~ ^[0-9a-f]{24}$ || -z "${OVERLEAF_GIT_TOKEN:-}" ]]; then
+            echo "::error::Set the OVERLEAF_PROJECT_ID and OVERLEAF_GIT_TOKEN repository secrets."
             exit 1
           fi
-          previous=$(cat .github/cv-source-revision 2>/dev/null || true)
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
-          if [[ "$revision" == "$previous" ]]; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Resume source is unchanged; skipping CV sync." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+
+          askpass=$(mktemp)
+          trap 'rm -f -- "$askpass"' EXIT
+          cat > "$askpass" <<'EOF'
+          #!/bin/sh
+          printf '%s\n' "$OVERLEAF_GIT_TOKEN"
+          EOF
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass"
+
+          source_url="https://git@git.overleaf.com/$OVERLEAF_PROJECT_ID"
+          revision=$(git -c credential.helper= ls-remote "$source_url" HEAD | awk '{print $1}')
+          if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not resolve the Overleaf source revision."
+            exit 1
           fi
 
-      - name: Checkout resume-v2 source
-        if: steps.source.outputs.changed == 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: gagan3012/resume-v2
-          ref: ${{ steps.source.outputs.revision }}
-          path: resume-src
+          previous=$(cat .github/cv-source-revision 2>/dev/null || true)
+          if [[ "$previous" == "overleaf:$revision" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Overleaf source is unchanged; skipping CV sync." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git -c credential.helper= clone --quiet --single-branch "$source_url" resume-src
+          revision=$(git -C resume-src rev-parse HEAD)
+          if [[ "$previous" == "overleaf:$revision" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Overleaf source is unchanged; skipping CV sync." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "revision=overleaf:$revision" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - name: Compile CV to PDF
         if: steps.source.outputs.changed == 'true'
@@ -72,7 +92,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add static/files/cv.pdf .github/cv-source-revision
-          git diff --cached --quiet || git commit -m "chore: sync CV from resume-v2"
+          git diff --cached --quiet || git commit -m "chore: sync CV from Overleaf"
           git pull --rebase origin main
           git push origin HEAD:main
 
